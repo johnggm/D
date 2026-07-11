@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>스마트 인공지능 분리배출 가이드</title>
+    <style>
+        body {
+            font-family: 'Malgun Gothic', dotum, sans-serif;
+            background-color: #f4f7f6;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            color: #333;
+        }
+        h1 {
+            color: #2e7d32;
+            margin-bottom: 10px;
+        }
+        p {
+            color: #666;
+            margin-top: 0;
+            margin-bottom: 20px;
+        }
+        .container {
+            background-color: white;
+            padding: 30px;
+            border-radius: 15px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            text-align: center;
+            max-width: 500px;
+            width: 100%;
+        }
+        #webcam-container {
+            margin: 20px auto;
+            border: 5px solid #2e7d32;
+            border-radius: 10px;
+            overflow: hidden;
+            width: 300px;
+            height: 300px;
+            background-color: #eee;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #webcam-container canvas {
+            width: 100% !important;
+            height: 100% !important;
+        }
+        button {
+            background-color: #2e7d32;
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 16px;
+            font-weight: bold;
+            border-radius: 25px;
+            cursor: pointer;
+            transition: background 0.3s;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        button:hover {
+            background-color: #1b5e20;
+        }
+        #result-display {
+            font-size: 24px;
+            font-weight: bold;
+            color: #1b5e20;
+            margin: 20px 0;
+            min-height: 40px;
+            padding: 10px;
+            background-color: #e8f5e9;
+            border-radius: 8px;
+        }
+        #label-container {
+            margin-top: 20px;
+            text-align: left;
+            background: #fafafa;
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #ddd;
+        }
+        .progress-bar-container {
+            margin-bottom: 10px;
+        }
+        .progress-label {
+            font-size: 14px;
+            font-weight: bold;
+            margin-bottom: 5px;
+            display: flex;
+            justify-content: space-between;
+        }
+        .progress-bar {
+            background-color: #e0e0e0;
+            border-radius: 10px;
+            overflow: hidden;
+            height: 15px;
+        }
+        .progress-fill {
+            background-color: #4caf50;
+            height: 100%;
+            width: 0%;
+            transition: width 0.1s ease;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>♻️ AI 분리배출 가이드</h1>
+        <p>카메라에 쓰레기(종이, 플라스틱, 캔)를 비춰보세요!</p>
+        
+        <button type="button" onclick="init()">카메라 시작하기</button>
+        
+        <div id="webcam-container">
+            <span style="color: #999;">카메라가 꺼져 있습니다</span>
+        </div>
+        
+        <div id="result-display">대기 중...</div>
+        <div id="label-container"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+    
+    <script type="text/javascript">
+        // ⚠️ [중요] Teachable Machine에서 업로드하고 받은 내 모델 주소(https://...)를 꼭 적어주세요!
+        // 로컬 폴더에 보관 중이라면 "./my_model/" 로 유지하면 됩니다.
+        const URL = "https://teachablemachine.withgoogle.com/models/내모델주소/"; 
+
+        let model, webcam, labelContainer, maxPredictions;
+        let resultDisplay = document.getElementById("result-display");
+
+        async function init() {
+            resultDisplay.innerHTML = "모델 로딩 중...";
+            
+            try {
+                const modelURL = URL + "model.json";
+                const metadataURL = URL + "metadata.json";
+
+                model = await tmImage.load(modelURL, metadataURL);
+                maxPredictions = model.getTotalClasses();
+
+                // 모바일 및 아이패드 카메라 인식을 위한 핵심 설정 변경
+                const flip = false; // 아이패드 후면 카메라 사용 시 반전(flip)을 false로 해야 직관적입니다.
+                webcam = new tmImage.Webcam(300, 300, flip); 
+                
+                // facingMode 옵션을 주어 사파리/크롬 브라우저에게 후면 카메라를 명시적으로 요청합니다.
+                // 만약 전면(셀카) 카메라를 원하시면 "environment" 대신 "user"를 적으세요.
+                await webcam.setup({ facingMode: "environment" }); 
+                await webcam.play();
+                window.requestAnimationFrame(loop);
+
+                const webcamContainer = document.getElementById("webcam-container");
+                webcamContainer.innerHTML = ""; 
+                webcamContainer.appendChild(webcam.canvas);
+                
+                labelContainer = document.getElementById("label-container");
+                labelContainer.innerHTML = ""; 
+                for (let i = 0; i < maxPredictions; i++) {
+                    let container = document.createElement("div");
+                    container.className = "progress-bar-container";
+                    container.innerHTML = `
+                        <div class="progress-label">
+                            <span class="class-name">확인 중</span>
+                            <span class="class-percent">0%</span>
+                        </div>
+                        <div class="progress-bar">
+                            <div class="progress-fill"></div>
+                        </div>
+                    `;
+                    labelContainer.appendChild(container);
+                }
+                resultDisplay.innerHTML = "카메라 감지 중...";
+
+            } catch (error) {
+                console.error(error);
+                resultDisplay.innerHTML = "❌ 에러 발생: 카메라 권한이나 웹 주소(HTTPS)를 확인하세요.";
+                alert("카메라를 켤 수 없습니다. 주소가 https:// 로 시작하는지, 아이패드 설정에서 카메라 권한을 허용했는지 확인해 주세요.");
+            }
+        }
+
+        async function loop() {
+            webcam.update(); 
+            await predict();
+            window.requestAnimationFrame(loop);
+        }
+
+        async function predict() {
+            const prediction = await model.predict(webcam.canvas);
+            
+            let highestClass = "";
+            let highestScore = -1;
+
+            for (let i = 0; i < maxPredictions; i++) {
+                const className = prediction[i].className;
+                const probability = prediction[i].probability;
+                const percentage = (probability * 100).toFixed(0) + "%";
+
+                let container = labelContainer.childNodes[i];
+                if (container && container.querySelector) {
+                    container.querySelector(".class-name").innerText = className;
+                    container.querySelector(".class-percent").innerText = percentage;
+                    container.querySelector(".progress-fill").style.width = percentage;
+                }
+
+                if (probability > highestScore) {
+                    highestScore = probability;
+                    highestClass = className;
+                }
+            }
+
+            if (highestScore > 0.5) { 
+                resultDisplay.innerHTML = `📢 현재 인식된 물체: [${highestClass}]`;
+            } else {
+                resultDisplay.innerHTML = "🔍 물체를 명확히 비춰주세요";
+            }
+        }
+    </script>
+</body>
+</html>
